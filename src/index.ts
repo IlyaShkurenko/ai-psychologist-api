@@ -22,10 +22,11 @@ app.use(express.json({ limit: "1mb" }));
 
 const apiPort = Number(process.env.API_PORT ?? 4001);
 const tdlibBaseUrl = process.env.TDLIB_BASE_URL ?? "http://localhost:4002";
+const tdlibRequestTimeoutMs = Number(process.env.TDLIB_REQUEST_TIMEOUT_MS ?? 12000);
 const openAiApiKey = process.env.OPENAI_API_KEY;
 const openAiModel = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
 
-const tdlibClient = new TdlibClient({ baseUrl: tdlibBaseUrl });
+const tdlibClient = new TdlibClient({ baseUrl: tdlibBaseUrl, requestTimeoutMs: tdlibRequestTimeoutMs });
 const analyzer = new OpenAiAnalyzer(openAiApiKey, openAiModel);
 const eventBridge = new TdlibEventBridge(tdlibBaseUrl);
 const rateLimiter = new SessionRateLimiter(60_000, 5);
@@ -61,6 +62,10 @@ const analysisRequestSchema = z.object({
   config: analysisConfigSchema,
 });
 
+const resumeSessionSchema = z.object({
+  sessionId: z.string().min(8).max(128),
+});
+
 app.get("/health", (_req, res) => {
   res.json({ ok: true });
 });
@@ -75,6 +80,21 @@ app.post("/api/sessions", async (_req, res) => {
     });
 
     res.status(201).json(created);
+  } catch (error) {
+    handleError(res, error);
+  }
+});
+
+app.post("/api/sessions/resume", async (req, res) => {
+  try {
+    const payload = resumeSessionSchema.parse(req.body);
+    const resumed = await tdlibClient.resumeSession(payload.sessionId);
+    sessions.set(resumed.sessionId, {
+      sessionId: resumed.sessionId,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    res.json(resumed);
   } catch (error) {
     handleError(res, error);
   }
@@ -160,8 +180,10 @@ app.get("/api/sessions/:sessionId/chats", async (req, res) => {
     const sessionId = req.params.sessionId;
     touchSession(sessionId);
     const limit = Number(req.query.limit ?? 100);
-    const chats = await tdlibClient.listChats(sessionId, limit);
-    res.json({ chats });
+    const chats = (await tdlibClient.listChats(sessionId, limit))
+      .filter((chat) => chat.isPrivate !== false)
+      .sort((a, b) => (b.lastMessageTs ?? 0) - (a.lastMessageTs ?? 0));
+    res.json({ chats: chats.slice(0, limit) });
   } catch (error) {
     handleError(res, error);
   }

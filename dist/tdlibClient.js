@@ -1,11 +1,19 @@
 export class TdlibClient {
     config;
+    requestTimeoutMs;
     constructor(config) {
         this.config = config;
+        this.requestTimeoutMs = config.requestTimeoutMs ?? 12000;
     }
     async createSession() {
         return this.request("/sessions", {
             method: "POST",
+        });
+    }
+    async resumeSession(sessionId) {
+        return this.request("/sessions/resume", {
+            method: "POST",
+            body: JSON.stringify({ sessionId }),
         });
     }
     async getSession(sessionId) {
@@ -61,13 +69,28 @@ export class TdlibClient {
         return result.messages;
     }
     async request(path, init) {
-        const response = await fetch(`${this.config.baseUrl}${path}`, {
-            ...init,
-            headers: {
-                "Content-Type": "application/json",
-                ...(init?.headers ?? {}),
-            },
-        });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+        let response;
+        try {
+            response = await fetch(`${this.config.baseUrl}${path}`, {
+                ...init,
+                headers: {
+                    "Content-Type": "application/json",
+                    ...(init?.headers ?? {}),
+                },
+                signal: controller.signal,
+            });
+        }
+        catch (error) {
+            if (error instanceof Error && error.name === "AbortError") {
+                throw new Error(`TDLib request timeout after ${this.requestTimeoutMs}ms`);
+            }
+            throw error;
+        }
+        finally {
+            clearTimeout(timeoutId);
+        }
         const payload = (await response.json().catch(() => null));
         if (!response.ok) {
             throw new Error(payload?.error ?? `TDLib request failed (${response.status})`);

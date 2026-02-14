@@ -77,7 +77,11 @@ export class OpenAiAnalyzer {
             throw new Error("OpenAI returned empty response");
         }
         const parsedJson = JSON.parse(text);
-        return analysisResultSchema.parse(parsedJson);
+        const parsed = analysisResultSchema.safeParse(parsedJson);
+        if (parsed.success) {
+            return parsed.data;
+        }
+        return this.fallbackAnalysis(args);
     }
     buildUserPrompt(args) {
         return JSON.stringify({

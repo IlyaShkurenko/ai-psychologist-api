@@ -13,14 +13,26 @@ interface TdlibSessionInfo {
 
 interface TdlibClientConfig {
   baseUrl: string;
+  requestTimeoutMs?: number;
 }
 
 export class TdlibClient {
-  constructor(private readonly config: TdlibClientConfig) {}
+  private readonly requestTimeoutMs: number;
+
+  constructor(private readonly config: TdlibClientConfig) {
+    this.requestTimeoutMs = config.requestTimeoutMs ?? 12000;
+  }
 
   async createSession(): Promise<TdlibSessionCreateResponse> {
     return this.request<TdlibSessionCreateResponse>("/sessions", {
       method: "POST",
+    });
+  }
+
+  async resumeSession(sessionId: string): Promise<TdlibSessionCreateResponse> {
+    return this.request<TdlibSessionCreateResponse>("/sessions/resume", {
+      method: "POST",
+      body: JSON.stringify({ sessionId }),
     });
   }
 
@@ -110,13 +122,27 @@ export class TdlibClient {
   }
 
   private async request<T = unknown>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(`${this.config.baseUrl}${path}`, {
-      ...init,
-      headers: {
-        "Content-Type": "application/json",
-        ...(init?.headers ?? {}),
-      },
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.config.baseUrl}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          ...(init?.headers ?? {}),
+        },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new Error(`TDLib request timeout after ${this.requestTimeoutMs}ms`);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     const payload = (await response.json().catch(() => null)) as { error?: string } | null;
     if (!response.ok) {

@@ -11,6 +11,8 @@ export interface ChatSummary {
   title: string;
   unreadCount?: number;
   lastMessageSnippet?: string;
+  lastMessageTs?: number;
+  isPrivate?: boolean;
 }
 
 export interface ChatMessage {

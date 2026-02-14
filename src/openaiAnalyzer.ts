@@ -97,7 +97,12 @@ export class OpenAiAnalyzer {
     }
 
     const parsedJson = JSON.parse(text);
-    return analysisResultSchema.parse(parsedJson);
+    const parsed = analysisResultSchema.safeParse(parsedJson);
+    if (parsed.success) {
+      return parsed.data;
+    }
+
+    return this.fallbackAnalysis(args);
   }
 
   private buildUserPrompt(args: AnalyzeArgs): string {
