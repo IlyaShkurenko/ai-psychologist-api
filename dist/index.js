@@ -16,7 +16,7 @@ app.use(cors());
 app.use(express.json({ limit: "1mb" }));
 const apiPort = Number(process.env.API_PORT ?? 4001);
 const tdlibBaseUrl = process.env.TDLIB_BASE_URL ?? "http://localhost:4002";
-const tdlibRequestTimeoutMs = Number(process.env.TDLIB_REQUEST_TIMEOUT_MS ?? 12000);
+const tdlibRequestTimeoutMs = Number(process.env.TDLIB_REQUEST_TIMEOUT_MS ?? 30000);
 const openAiApiKey = process.env.OPENAI_API_KEY;
 const openAiModel = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
 const tdlibClient = new TdlibClient({ baseUrl: tdlibBaseUrl, requestTimeoutMs: tdlibRequestTimeoutMs });
