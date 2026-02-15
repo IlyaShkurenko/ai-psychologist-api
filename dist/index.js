@@ -33,7 +33,7 @@ const analyzer = new OpenAiAnalyzer(openAiApiKey, openAiModel);
 const eventBridge = new TdlibEventBridge(tdlibBaseUrl);
 const rateLimiter = new SessionRateLimiter(60_000, 5);
 const sessions = new Map();
-const sessionTtlMs = Number(process.env.SESSION_TTL_MS ?? 4 * 60 * 60 * 1000);
+const sessionTtlMs = Number(process.env.SESSION_TTL_MS ?? 7 * 24 * 60 * 60 * 1000);
 const analysisConfigSchema = z.object({
     theme: z.enum(["Love", "Work", "Friendship", ""]).optional(),
     behaviorPatterns: z.array(z.string()).default([]),

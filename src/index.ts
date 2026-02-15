@@ -47,7 +47,7 @@ interface SessionState {
 }
 
 const sessions = new Map<string, SessionState>();
-const sessionTtlMs = Number(process.env.SESSION_TTL_MS ?? 4 * 60 * 60 * 1000);
+const sessionTtlMs = Number(process.env.SESSION_TTL_MS ?? 7 * 24 * 60 * 60 * 1000);
 
 const analysisConfigSchema = z.object({
   theme: z.enum(["Love", "Work", "Friendship", ""]).optional(),
