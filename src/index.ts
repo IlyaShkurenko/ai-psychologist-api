@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import cors from "cors";
 import dotenv from "dotenv";
@@ -11,10 +12,18 @@ import { TdlibEventBridge } from "./eventBridge.js";
 import { OpenAiAnalyzer } from "./openaiAnalyzer.js";
 import { SessionRateLimiter } from "./rateLimiter.js";
 import { TdlibClient } from "./tdlibClient.js";
-import type { AnalysisConfig, AnalysisMode, ChatMessage } from "./types.js";
+import type { AnalysisConfig, AnalysisMode, ChatMessage, Locale } from "./types.js";
 
 dotenv.config();
-dotenv.config({ path: path.resolve(process.cwd(), "../.env") });
+const apiModuleDir = path.dirname(fileURLToPath(import.meta.url));
+for (const candidatePath of [
+  path.resolve(process.cwd(), ".env"),
+  path.resolve(process.cwd(), "../.env"),
+  path.resolve(apiModuleDir, "../.env"),
+  path.resolve(apiModuleDir, "../../.env"),
+]) {
+  dotenv.config({ path: candidatePath });
+}
 
 const app = express();
 app.use(cors());
@@ -23,7 +32,7 @@ app.use(express.json({ limit: "1mb" }));
 const apiPort = Number(process.env.API_PORT ?? 4001);
 const tdlibBaseUrl = process.env.TDLIB_BASE_URL ?? "http://localhost:4002";
 const tdlibRequestTimeoutMs = Number(process.env.TDLIB_REQUEST_TIMEOUT_MS ?? 30000);
-const openAiApiKey = process.env.OPENAI_API_KEY;
+const openAiApiKey = process.env.OPENAI_API_KEY?.trim();
 const openAiModel = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
 
 const tdlibClient = new TdlibClient({ baseUrl: tdlibBaseUrl, requestTimeoutMs: tdlibRequestTimeoutMs });
@@ -52,6 +61,7 @@ const analysisConfigSchema = z.object({
 const analysisRequestSchema = z.object({
   chatId: z.number().int(),
   mode: z.enum(["last300", "range", "selected"]),
+  locale: z.enum(["ru", "en"]).default("ru"),
   selection: z
     .object({
       startTs: z.number().optional(),
@@ -67,7 +77,11 @@ const resumeSessionSchema = z.object({
 });
 
 app.get("/health", (_req, res) => {
-  res.json({ ok: true });
+  res.json({
+    ok: true,
+    openaiConfigured: Boolean(openAiApiKey),
+    openaiModel: openAiModel,
+  });
 });
 
 app.post("/api/sessions", async (_req, res) => {
@@ -180,10 +194,14 @@ app.get("/api/sessions/:sessionId/chats", async (req, res) => {
     const sessionId = req.params.sessionId;
     touchSession(sessionId);
     const limit = Number(req.query.limit ?? 100);
-    const chats = (await tdlibClient.listChats(sessionId, limit))
+    const listed = await tdlibClient.listChats(sessionId, limit);
+    const privateChats = listed
       .filter((chat) => chat.isPrivate !== false)
       .sort((a, b) => (b.lastMessageTs ?? 0) - (a.lastMessageTs ?? 0));
-    res.json({ chats: chats.slice(0, limit) });
+
+    const fallbackChats = listed.sort((a, b) => (b.lastMessageTs ?? 0) - (a.lastMessageTs ?? 0));
+    const chatsToReturn = privateChats.length > 0 ? privateChats : fallbackChats;
+    res.json({ chats: chatsToReturn.slice(0, limit) });
   } catch (error) {
     handleError(res, error);
   }
@@ -245,6 +263,7 @@ app.post("/api/sessions/:sessionId/analysis", async (req, res) => {
       mode: payload.mode,
       messages,
       config: payload.config as AnalysisConfig,
+      locale: payload.locale as Locale,
     });
 
     res.json({
@@ -289,6 +308,7 @@ wss.on("connection", (socket, req) => {
 
 server.listen(apiPort, () => {
   console.log(`api service listening on :${apiPort}`);
+  console.log(`openai configured: ${openAiApiKey ? "yes" : "no"} (model=${openAiModel})`);
 });
 
 setInterval(() => {

@@ -6,6 +6,8 @@ export type AuthState =
   | "ready"
   | "closed";
 
+export type Locale = "ru" | "en";
+
 export interface ChatSummary {
   id: number;
   title: string;
